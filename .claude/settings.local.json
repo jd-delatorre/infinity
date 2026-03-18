@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Bash(npx create-next-app@latest . --typescript --tailwind --eslint --app --src-dir --import-alias \"@/*\" --use-npm --turbopack)",
+      "Bash(npm --version)",
+      "Bash(export PATH=\"/usr/local/bin:/opt/homebrew/bin:$HOME/.nvm/versions/node/*/bin:$PATH\")",
+      "Read(//opt/homebrew/bin/**)",
+      "Read(//Users/johndelatorre/Downloads/jdworkspace/infinity-ai/$HOME/.nvm/versions/node/*/bin/**)",
+      "Read(//usr/local/Cellar/**)",
+      "Bash(brew --version)",
+      "Bash(export PATH=\"$HOME/.nvm/versions/node/v20.20.0/bin:$PATH\")",
+      "Bash(npx create-next-app@latest /tmp/infinity-ai-init --typescript --tailwind --eslint --app --src-dir --import-alias \"@/*\" --use-npm --turbopack)",
+      "Bash(PATH=\"$HOME/.nvm/versions/node/v20.20.0/bin:$PATH\")",
+      "Bash(npx --version)",
+      "Bash(export PATH=\"$HOME/.nvm/versions/node/v20.20.0/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\")",
+      "Bash(printf \"No\\\\nYes\\\\n\")",
+      "Bash(bash /tmp/init-project.sh)",
+      "Bash(bash /tmp/init-project2.sh)",
+      "Bash(bash /tmp/install-deps.sh)",
+      "Bash(bash /tmp/init-shadcn.sh)"
+    ]
+  }
+}
