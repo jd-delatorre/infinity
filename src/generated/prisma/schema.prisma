@@ -1,0 +1,496 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==================
+// AUTH & BILLING
+// ==================
+
+model User {
+  id          String  @id @default(cuid())
+  clerkUserId String  @unique
+  email       String
+  name        String?
+
+  // Stripe
+  stripeCustomerId     String? @unique
+  stripeSubscriptionId String?
+  plan                 Plan    @default(FREE)
+
+  // Credits
+  creditsBalance Int      @default(50) // Current credit balance
+  creditsMonthly Int      @default(50) // Credits per billing cycle
+  creditsResetAt DateTime @default(now()) // Next reset date
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sites        Site[]
+  auditLogs    AuditLog[]
+  creditLedger CreditLedger[]
+
+  @@map("users")
+}
+
+enum Plan {
+  FREE
+  STARTER
+  PRO
+  SCALE
+}
+
+// ==================
+// CREDIT TRACKING
+// ==================
+
+model CreditLedger {
+  id     String @id @default(cuid())
+  userId String
+
+  amount      Int // Negative = deduction, Positive = addition/reset
+  balance     Int // Balance after this transaction
+  action      CreditAction
+  description String // Human-readable: "Site generation: My Coffee Shop"
+
+  // Optional references
+  siteId           String?
+  recommendationId String?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("credit_ledger")
+}
+
+enum CreditAction {
+  MONTHLY_RESET // Monthly credit allocation
+  SITE_GENERATION // ~20 credits
+  WEEKLY_ANALYSIS // ~5 credits
+  IMPLEMENT_REC // ~10 credits
+  AB_TEST_SETUP // ~5 credits
+  PLAN_UPGRADE // Credits added on upgrade
+  MANUAL_ADJUSTMENT // Admin adjustment
+}
+
+// ==================
+// SITES
+// ==================
+
+model Site {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  domain      String?
+  description String   @default("")
+  industry    String?
+  goals       String[] // User-defined goals: e.g., ["Get users to /pricing", "Increase signups"]
+
+  // GitHub (populated in Phase 5 - Deploy)
+  githubRepoFullName  String? @unique
+  githubDefaultBranch String  @default("main")
+
+  // Vercel (populated in Phase 5 - Deploy)
+  vercelProjectId     String? @unique
+  vercelDeploymentUrl String?
+
+  // Config
+  autoApprove   Boolean @default(false)
+  analyticsTool String  @default("posthog")
+  posthogApiKey String?
+
+  // Generation state
+  status          SiteStatus @default(PLANNING)
+  generationStep  String? // Tracks current step during build (e.g., "generating-code")
+  generationError String? // Stores error message if generation fails
+  generationLog   Json? // Array of {t, s, m, d?} log entries during build
+  generatedFiles  Json? // File map from Phase 3 build: { "path": "content", ... }
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planningMessages   PlanningMessage[]
+  sitePlan           SitePlan?
+  recommendations    Recommendation[]
+  abTests            ABTest[]
+  analyticsSnapshots AnalyticsSnapshot[]
+  deployments        Deployment[]
+  auditLogs          AuditLog[]
+  agentPlaybooks     AgentPlaybook[]
+  agentRuns          AgentRun[]
+
+  @@index([userId])
+  @@map("sites")
+}
+
+enum SiteStatus {
+  PLANNING // Phase 1: AI conversation to understand requirements
+  ARCHITECTURE // Phase 2: AI-generated sitemap, user reviewing
+  DESIGNING // Phase 2.5: Stitch generating visual designs (optional)
+  BUILDING // Phase 3: Code generation in progress
+  PREVIEW // Phase 4: Build complete, user reviewing before deploy
+  DEPLOYING // Phase 5: Deployment in progress
+  ACTIVE // Post-deploy: site is live
+  PAUSED
+  ERROR
+}
+
+// ==================
+// PLANNING & ARCHITECTURE
+// ==================
+
+model PlanningMessage {
+  id      String @id @default(cuid())
+  siteId  String
+  role    String // "user" | "assistant"
+  content String @db.Text
+
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, createdAt])
+  @@map("planning_messages")
+}
+
+model SitePlan {
+  id     String @id @default(cuid())
+  siteId String @unique
+
+  sitemap     Json // Array of { name, path, sections[], purpose }
+  colorScheme Json? // { primary, secondary, accent, neutral }
+  typography  Json? // { heading, body }
+  features    Json? // Array of { name, description }
+  siteType    String? // "saas-landing", "portfolio", "ecommerce", etc.
+  pageCount   Int?
+  rawPlan     String  @db.Text // Human-readable markdown summary
+
+  // Stitch design integration
+  stitchProjectId String? // Stitch project ID for this site's designs
+  designScreens   Json? // Array of { pageName, pagePath, screenId, html, imageUrl }
+
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@map("site_plans")
+}
+
+// ==================
+// RECOMMENDATIONS
+// ==================
+
+model Recommendation {
+  id     String @id @default(cuid())
+  siteId String
+
+  // What the AI found
+  category    RecommendationCategory
+  agentType   AgentType // Which agent proposed this
+  title       String
+  description String
+  reasoning   String
+  priority    Int // 1-100 score
+
+  // Implementation
+  branchName   String?
+  previewUrl   String?
+  diffSummary  String?
+  filesChanged String[]
+
+  // Security
+  sastPassed Boolean?
+  sastReport Json?
+
+  // Status
+  status RecommendationStatus @default(PENDING)
+
+  // Analytics context
+  snapshotId String?
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  approvedAt DateTime?
+  deployedAt DateTime?
+
+  site            Site               @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  snapshot        AnalyticsSnapshot? @relation(fields: [snapshotId], references: [id])
+  abTest          ABTest?
+  deployment      Deployment?
+  learningOutcome LearningOutcome?
+
+  @@index([siteId, status])
+  @@index([siteId, createdAt(sort: Desc)])
+  @@map("recommendations")
+}
+
+enum RecommendationCategory {
+  CONTENT
+  DESIGN
+  PERFORMANCE
+  SEO
+  CONVERSION
+  ACCESSIBILITY
+  DEPENDENCY
+  SECURITY
+}
+
+enum RecommendationStatus {
+  PENDING
+  APPROVED
+  IMPLEMENTING
+  PREVIEW_READY
+  TESTING
+  DEPLOYED
+  REJECTED
+  FAILED
+  ROLLED_BACK
+}
+
+// ==================
+// A/B TESTING
+// ==================
+
+model ABTest {
+  id               String @id @default(cuid())
+  siteId           String
+  recommendationId String @unique
+
+  name       String
+  hypothesis String
+
+  // Variants
+  controlBranch String
+  variantBranch String
+  trafficSplit  Int    @default(50)
+
+  // Metrics
+  primaryMetric     String
+  minimumSampleSize Int    @default(100)
+
+  // Results
+  controlConversions      Int     @default(0)
+  controlVisitors         Int     @default(0)
+  variantConversions      Int     @default(0)
+  variantVisitors         Int     @default(0)
+  statisticalSignificance Float?
+  winner                  String? // "control" | "variant"
+
+  status ABTestStatus @default(RUNNING)
+
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  site           Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  recommendation Recommendation @relation(fields: [recommendationId], references: [id])
+
+  @@index([siteId, status])
+  @@map("ab_tests")
+}
+
+enum ABTestStatus {
+  RUNNING
+  SIGNIFICANT
+  WINNER_VARIANT
+  WINNER_CONTROL
+  COMPLETED
+}
+
+// ==================
+// ANALYTICS
+// ==================
+
+model AnalyticsSnapshot {
+  id     String @id @default(cuid())
+  siteId String
+
+  periodStart DateTime
+  periodEnd   DateTime
+
+  // Core metrics
+  pageViews          Int
+  uniqueVisitors     Int
+  bounceRate         Float
+  avgSessionDuration Float
+
+  // Performance (Core Web Vitals)
+  lcp  Float?
+  fid  Float?
+  cls  Float?
+  ttfb Float?
+
+  // Conversion
+  conversionRate  Float?
+  topExitPages    Json?
+  topLandingPages Json?
+
+  // SEO
+  organicTraffic Int?
+  topKeywords    Json?
+
+  // User behavior
+  userFlowPaths Json?
+
+  // Raw
+  rawData Json?
+
+  createdAt DateTime @default(now())
+
+  site            Site             @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  recommendations Recommendation[]
+
+  @@index([siteId, periodEnd(sort: Desc)])
+  @@map("analytics_snapshots")
+}
+
+// ==================
+// DEPLOYMENTS
+// ==================
+
+model Deployment {
+  id               String  @id @default(cuid())
+  siteId           String
+  recommendationId String? @unique
+
+  vercelDeploymentId String?
+  vercelUrl          String?
+
+  commitSha  String?
+  branchName String?
+
+  type   DeploymentType
+  status DeploymentStatus @default(PENDING)
+
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  site           Site            @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  recommendation Recommendation? @relation(fields: [recommendationId], references: [id])
+
+  @@index([siteId, createdAt(sort: Desc)])
+  @@map("deployments")
+}
+
+enum DeploymentType {
+  INITIAL
+  PREVIEW
+  PRODUCTION
+  ROLLBACK
+}
+
+enum DeploymentStatus {
+  PENDING
+  BUILDING
+  READY
+  ERROR
+  CANCELLED
+}
+
+// ==================
+// MULTI-AGENT SYSTEM
+// ==================
+
+model AgentPlaybook {
+  id        String    @id @default(cuid())
+  agentType AgentType
+  siteId    String? // null = global playbook
+  content   String    @db.Text
+  version   Int       @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  site Site? @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([agentType, siteId])
+  @@map("agent_playbooks")
+}
+
+model AgentRun {
+  id        String    @id @default(cuid())
+  agentType AgentType
+  siteId    String
+
+  recommendationId String?
+  input            Json // Analytics context sent to agent
+  output           Json // Raw agent response
+  tokensUsed       Int?
+  durationMs       Int?
+
+  createdAt DateTime @default(now())
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, agentType])
+  @@map("agent_runs")
+}
+
+model LearningOutcome {
+  id               String @id @default(cuid())
+  recommendationId String @unique
+
+  metricName    String
+  metricBefore  Float
+  metricAfter   Float
+  percentChange Float
+  isPositive    Boolean
+
+  addedToPlaybook Boolean @default(false)
+
+  evaluatedAt DateTime @default(now())
+
+  recommendation Recommendation @relation(fields: [recommendationId], references: [id], onDelete: Cascade)
+
+  @@map("learning_outcomes")
+}
+
+enum AgentType {
+  ORCHESTRATOR
+  ANALYTICS
+  COPY
+  UX_DESIGN
+  PERFORMANCE
+  SEO
+  CONVERSION
+  TECH_DEVOPS
+}
+
+// ==================
+// AUDIT LOG
+// ==================
+
+model AuditLog {
+  id     String  @id @default(cuid())
+  siteId String?
+  userId String?
+
+  actor    ActorType
+  action   String
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  site Site? @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([siteId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+enum ActorType {
+  USER
+  AI_AGENT
+  SYSTEM
+}

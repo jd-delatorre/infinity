@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev",
+      "runtimeExecutable": "/bin/zsh",
+      "runtimeArgs": ["-c", "export PATH=\"/Users/johndelatorre/.nvm/versions/node/v22.22.1/bin:$PATH\" && cd /Users/johndelatorre/Downloads/jdworkspace/infinity-ai && exec node node_modules/.bin/next dev"],
+      "port": 3000,
+      "autoPort": true
+    }
+  ]
+}
